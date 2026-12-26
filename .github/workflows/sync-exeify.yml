@@ -28,9 +28,7 @@ jobs:
           EXE=plugins/exeify-web2exe/skills/exeify-web2exe/exeify.exe
 
           # 主仓库最新 release
-          LATEST=$(curl -sSL -H "Authorization: Bearer $GH_TOKEN" \
-                   -H "Accept: application/vnd.github+json" \
-                   https://api.github.com/repos/44886/Exeify/releases/latest)
+          LATEST=$(gh api repos/44886/Exeify/releases/latest)
           TAG=$(echo "$LATEST" | jq -r '.tag_name')          # 形如 v0.4.1
           VER="${TAG#v}"
           URL=$(echo "$LATEST" | jq -r '.assets[] | select(.name|endswith(".exe")) | .browser_download_url' | head -1)
@@ -40,12 +38,14 @@ jobs:
           if [ -z "$VER" ] || [ "$VER" = "null" ] || [ -z "$URL" ] || [ "$URL" = "null" ]; then
             echo "未取到有效的最新版本/资产，跳过。"; exit 0
           fi
-          if [ "$VER" = "$CUR" ]; then
-            echo "已是最新（$VER），无需更新。"; exit 0
+          # 手动同步的成品可能领先于主仓库的 Release，不得回退。
+          NEWEST=$(printf '%s\n' "$CUR" "$VER" | sort -V | tail -n 1)
+          if [ "$NEWEST" = "$CUR" ]; then
+            echo "内置版本 $CUR 不低于 Release $VER，跳过。"; exit 0
           fi
 
           echo "下载 $TAG 的 exe..."
-          curl -sSL "$URL" -o "$EXE"
+          curl -fsSL "$URL" -o "$EXE"
 
           # 版本号写进两个清单（SKILL.md 用 exeify version 动态读，无需改）
           tmp=$(mktemp); jq --arg v "$VER" '.version=$v' "$PLUGIN" > "$tmp" && mv "$tmp" "$PLUGIN"
@@ -53,7 +53,7 @@ jobs:
 
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
+          git add -- "$EXE" "$PLUGIN" "$MARKET"
           if git diff --cached --quiet; then
             echo "无实际变化。"; exit 0
           fi
